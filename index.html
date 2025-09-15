@@ -1,0 +1,131 @@
+<div id="topupApp">
+  <h2>Top Up Pulsa</h2>
+
+  <label>Nomor HP:</label><br>
+  <input type="text" id="nomor" placeholder="08xxxxxxxxxx" onkeyup="deteksiOperator()"><br><br>
+
+  <label>Kategori:</label><br>
+  <select id="kategori" onchange="deteksiOperator()">
+    <option value="pulsa">Pulsa</option>
+    <option value="data">Paket Data</option>
+  </select><br><br>
+
+  <label>Pilih Produk:</label><br>
+  <select id="produk" onchange="tampilDetail()">
+    <option value="">Isi nomor terlebih dahulu</option>
+  </select><br><br>
+
+  <div id="detailProduk" style="border:1px solid #ccc; padding:10px; display:none;">
+    <strong>Detail Produk:</strong>
+    <div id="namaProduk"></div>
+    <div id="hargaProduk"></div>
+    <div id="deskripsiProduk"></div>
+  </div><br>
+
+  <button onclick="kirimTransaksi()">Kirim</button>
+</div>
+
+<script>
+let semuaProduk = [];
+const prefixMap = {
+  "Telkomsel": ["0811","0812","0813","0821","0822","0823","0851","0852","0853"],
+  "Indosat":   ["0814","0815","0816","0855","0856","0857","0858"],
+  "XL":        ["0817","0818","0819","0859","0877","0878"],
+  "Axis":      ["0831","0832","0833","0838"],
+  "Tri":       ["0895","0896","0897","0898","0899"],
+  "Smartfren": ["0881","0882","0883","0884","0885","0886","0887","0888","0889"]
+};
+
+async function ambilProduk(){
+  let cached = localStorage.getItem('produk_digiflazz');
+  let cacheTime = localStorage.getItem('produk_digiflazz_time');
+  let now = Date.now();
+
+  if(cached && cacheTime && (now - cacheTime < 3600*1000)){
+    semuaProduk = JSON.parse(cached);
+    return;
+  }
+
+  try {
+    let res = await fetch("https://namadomainkamu.com/topup.php",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({mode:"produk"})
+    });
+    let data = await res.json();
+    semuaProduk = data.data || [];
+    localStorage.setItem('produk_digiflazz', JSON.stringify(semuaProduk));
+    localStorage.setItem('produk_digiflazz_time', now.toString());
+  } catch(e){
+    alert("Gagal mengambil daftar produk");
+  }
+}
+ambilProduk();
+
+function deteksiOperator(){
+  let no = document.getElementById('nomor').value.trim();
+  if(no.length<4) return;
+
+  let prefix = no.substring(0,4);
+  let operator = "";
+  for (let op in prefixMap){
+    if(prefixMap[op].some(p=>p===prefix)){ operator = op; break; }
+  }
+  if(!operator) return;
+
+  let kategori = document.getElementById('kategori').value.toLowerCase();
+  let daftar = semuaProduk.filter(p=> 
+    p.category.toLowerCase().includes(kategori) && 
+    p.brand.toLowerCase().includes(operator.toLowerCase())
+  );
+
+  let select = document.getElementById('produk');
+  if(daftar.length===0){
+    select.innerHTML = `<option value="">Produk tidak tersedia</option>`;
+  } else {
+    select.innerHTML = daftar.map(p=>
+      `<option value="${p.buyer_sku_code}">${p.product_name} - Rp${p.price}</option>`
+    ).join('');
+  }
+}
+
+function tampilDetail(){
+  let code = document.getElementById('produk').value;
+  let produk = semuaProduk.find(p=>p.buyer_sku_code === code);
+  if(!produk){
+    document.getElementById('detailProduk').style.display='none';
+    return;
+  }
+  document.getElementById('namaProduk').textContent = "Nama: "+produk.product_name;
+  document.getElementById('hargaProduk').textContent = "Harga: Rp"+produk.price;
+  document.getElementById('deskripsiProduk').textContent = "Deskripsi: "+(produk.desc || "-");
+  document.getElementById('detailProduk').style.display='block';
+}
+
+async function kirimTransaksi(){
+  let nomor = document.getElementById('nomor').value.trim();
+  let buyer_sku_code = document.getElementById('produk').value;
+  if(!nomor || !buyer_sku_code){
+    alert("Isi nomor & pilih produk"); 
+    return; 
+  }
+  let ref_id = 'REF'+Date.now();
+
+  try {
+    let res = await fetch("https://namadomainkamu.com/topup.php",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({
+        mode:"topup",
+        nomor: nomor,
+        buyer_sku_code: buyer_sku_code,
+        ref_id: ref_id
+      })
+    });
+    let data = await res.json();
+    alert("Status: "+data.data.status+"\nPesan: "+data.data.message);
+  } catch(e){
+    alert("Gagal melakukan transaksi");
+  }
+}
+</script>
